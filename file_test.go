@@ -441,3 +441,54 @@ func TestConfirmClose_Save(t *testing.T) {
 	edited, _ := edit.changed.Get()
 	assert.False(t, edited)
 }
+
+func TestSplitFrontMatter(t *testing.T) {
+	for name, tt := range map[string]struct {
+		text, frontMatter, body string
+	}{
+		"none":       {"# Title\n\ntext", "", "# Title\n\ntext"},
+		"yaml":       {"---\ntitle: Hi\n---\n\n# Title\n", "---\ntitle: Hi\n---\n\n", "# Title\n"},
+		"toml":       {"+++\ntitle = \"Hi\"\n+++\n# Title\n", "+++\ntitle = \"Hi\"\n+++\n", "# Title\n"},
+		"crlf":       {"---\r\na: b\r\n---\r\n\r\ntext", "---\r\na: b\r\n---\r\n\r\n", "text"},
+		"only":       {"---\na: b\n---", "---\na: b\n---", ""},
+		"empty":      {"---\n---\ntext", "---\n---\n", "text"},
+		"unclosed":   {"---\n\ntext", "", "---\n\ntext"},
+		"mismatched": {"---\na: b\n+++\ntext", "", "---\na: b\n+++\ntext"},
+		"not first":  {"text\n---\na: b\n---\n", "", "text\n---\na: b\n---\n"},
+		"rule":       {"----\ntext\n----\n", "", "----\ntext\n----\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			frontMatter, body := splitFrontMatter(tt.text)
+			assert.Equal(t, tt.frontMatter, frontMatter)
+			assert.Equal(t, tt.body, body)
+		})
+	}
+}
+
+func TestFrontMatter_Rich(t *testing.T) {
+	for _, delim := range []string{"---", "+++"} {
+		edit := newTestEdit(t)
+		doc := delim + "\ntitle: Hello\ntags: [a, b]\n" + delim + "\n\n# Title\n\nSome **bold** text\n"
+
+		edit.setMode(true, doc)
+		assert.Equal(t, "Title\nSome bold text", edit.rich.Text)
+		assert.Equal(t, doc, edit.text())
+
+		edit.toggleRich()
+		assert.False(t, edit.richMode)
+		assert.Equal(t, doc, edit.entry.Text+"\n")
+		assert.Equal(t, edit.entry.Text, edit.text())
+
+		edit.toggleRich()
+		assert.True(t, edit.richMode)
+		assert.Equal(t, doc, edit.text())
+
+		edit.setMode(true, delim+"\na: b\n"+delim)
+		assert.Equal(t, delim+"\na: b\n"+delim, edit.text())
+		edit.rich.SetText("added")
+		assert.Equal(t, delim+"\na: b\n"+delim+"\n\nadded\n", edit.text())
+
+		edit.setMode(true, "plain")
+		assert.Equal(t, "plain\n", edit.text())
+	}
+}

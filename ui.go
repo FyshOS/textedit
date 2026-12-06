@@ -29,8 +29,11 @@ type textEdit struct {
 	richItem   *fyne.MenuItem
 	richToggle *toolbarToggle
 	// richView holds the rich editor below the bar of styles that can be applied to it
-	richView   *fyne.Container
-	formatMenu *fyne.Menu
+	richView *fyne.Container
+	// frontMatter holds the metadata block from the start of a markdown document whilst
+	// in rich mode. It is not styled text, so it is kept as it was and saved back in place.
+	frontMatter string
+	formatMenu  *fyne.Menu
 
 	uri fyne.URI
 	// rename is set when a file that is not markdown was switched to rich mode,
@@ -92,15 +95,62 @@ func (e *textEdit) text() string {
 	if markdown != "" {
 		markdown += "\n"
 	}
-	return markdown
+	return e.joinFrontMatter(markdown)
+}
+
+// joinFrontMatter puts the metadata block that rich mode set aside back before the markdown.
+func (e *textEdit) joinFrontMatter(markdown string) string {
+	if markdown != "" && e.frontMatter != "" && !strings.HasSuffix(e.frontMatter, "\n") {
+		return e.frontMatter + "\n\n" + markdown // the block was the whole document until now
+	}
+	return e.frontMatter + markdown
+}
+
+// splitFrontMatter separates a metadata block at the start of a markdown document from
+// the content that follows it. The block starts with a line of --- (YAML) or +++ (TOML)
+// and runs to the next line that matches it. The blank lines after the block are returned
+// with it, so that joining the two parts gives the document back unchanged.
+func splitFrontMatter(text string) (frontMatter, body string) {
+	first, rest, found := strings.Cut(text, "\n")
+	delim := strings.TrimRight(first, " \t\r")
+	if !found || (delim != "---" && delim != "+++") {
+		return "", text
+	}
+
+	end := len(first) + 1
+	closed := false
+	for !closed {
+		line, after, more := strings.Cut(rest, "\n")
+		end += len(line)
+		if more {
+			end++
+		}
+		closed = strings.TrimRight(line, " \t\r") == delim
+		if !closed && !more {
+			return "", text // a block that is not closed is content
+		}
+		rest = after
+	}
+
+	for {
+		line, after, more := strings.Cut(rest, "\n")
+		if !more || strings.TrimSpace(line) != "" {
+			break
+		}
+		end += len(line) + 1
+		rest = after
+	}
+	return text[:end], text[end:]
 }
 
 // setText replaces the content without changing mode, parsing it as markdown when in rich mode.
 func (e *textEdit) setText(text string) {
 	if e.richMode {
+		e.frontMatter, text = splitFrontMatter(text)
 		e.rich.ParseMarkdown(text)
 		return
 	}
+	e.frontMatter = ""
 	e.entry.SetText(text)
 }
 
@@ -133,7 +183,7 @@ func (e *textEdit) setMode(rich bool, text string) {
 func (e *textEdit) toggleRich() {
 	text := e.entry.Text
 	if e.richMode {
-		text = e.rich.Markdown()
+		text = e.joinFrontMatter(e.rich.Markdown())
 	}
 	e.setMode(!e.richMode, text)
 
