@@ -2,7 +2,8 @@
 Icon = "img/Icon.png"
 Name = "TextEdit"
 ID = "com.fyshos.textedit"
-Build = 3
+Version = "0.1.0"
+Build = 5
 
 [LinuxAndBSD]
 Categories = ["Utility"]
